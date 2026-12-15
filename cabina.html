@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" content="#193038" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>Cabina :8088 | FOCUS</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%23193038'/><circle cx='50' cy='50' r='28' fill='none' stroke='%23D4AF37' stroke-width='9.5'/><circle cx='50' cy='50' r='9' fill='%23D4AF37'/></svg>" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" />
+  <style>
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: #FAF8F5; color: #243138;
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    #boot-screen {
+      position: fixed; inset: 0; z-index: 50;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+      background: radial-gradient(circle at top, #FFFFFF 0%, #F3EFE8 100%);
+      transition: opacity 0.25s ease;
+    }
+    .brand-crest {
+      width: 74px; height: 70px; border-radius: 18px;
+      background: #193038; color: #FFFFFF;
+      display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 3px; box-shadow: 0 8px 22px rgba(25, 48, 56, 0.22); user-select: none;
+    }
+    .bc-by { font-size: 12px; font-weight: 500; color: rgba(255,255,255,0.88); line-height: 1; }
+    .bc-focus {
+      font-family: 'Cinzel', Georgia, serif; font-size: 14px; font-weight: 700;
+      letter-spacing: 0.03em; display: inline-flex; align-items: center; line-height: 1;
+    }
+    .bc-o { width: 0.94em; height: 0.94em; margin: 0 0.04em; }
+    #status-txt { font-size: 13px; color: #6E675E; font-weight: 600; text-align: center; padding: 0 20px; }
+    #retry-btn {
+      display: none; border: none; background: #193038; color: #FFFFFF;
+      font-family: inherit; font-size: 13px; font-weight: 700;
+      padding: 10px 18px; border-radius: 11px; cursor: pointer;
+    }
+    #cabina-frame {
+      position: fixed; inset: 0; width: 100%; height: 100%;
+      border: 0; background: #FAF8F5; display: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="boot-screen">
+    <div class="brand-crest" aria-label="by FOCUS">
+      <span class="bc-by">by</span>
+      <span class="bc-focus">F<svg class="bc-o" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="#D4AF37" stroke-width="2.8"/><circle cx="12" cy="12" r="3.2" fill="#D4AF37"/></svg>CUS</span>
+    </div>
+    <div style="font-family:'Cinzel',serif;font-size:16px;font-weight:700;color:#193038;letter-spacing:0.04em;">CABINA ALQUILERES :8088</div>
+    <div id="status-txt">Conectando de forma cifrada con Cabina :8088…</div>
+    <button id="retry-btn" type="button" onclick="connectCabina()">🔄 Reintentar conexión</button>
+  </div>
+
+  <iframe id="cabina-frame" allow="clipboard-read; clipboard-write; microphone; fullscreen" title="Cabina :8088 | FOCUS"></iframe>
+
+  <script>
+    const BEACON_TOPIC = "cab8088_npp_f3fb8a2555cd0de1ea900187";
+    const XOR_KEY = "d6ebbd38183c4eeb835779e44b3d16b6";
+    const BOOT_HEX = "0c421112115e1c17534d554e570a0b0451575059545c48595d11400d5e58111b0344040c16015716454a4a00580a10065e5f54455217065b59";
+
+    function decodeHexXor(h, k) {
+      if (!h) return "";
+      const kb = new TextEncoder().encode(k), out = new Uint8Array(h.length / 2);
+      for (let i = 0; i < out.length; i++) out[i] = parseInt(h.substr(i * 2, 2), 16) ^ kb[i % kb.length];
+      return new TextDecoder().decode(out);
+    }
+
+    async function probeBase(u) {
+      if (!u || !u.startsWith("https://")) return false;
+      try {
+        const c = new AbortController();
+        setTimeout(() => c.abort(), 3800);
+        const r = await fetch(u + "/api/cabina/ping", { signal: c.signal, cache: "no-store" });
+        if (!r.ok) return false;
+        const j = await r.json();
+        return Boolean(j && j.ok);
+      } catch (e) {
+        return false;
+      }
+    }
+
+    async function resolveActiveTunnel() {
+      const cached = localStorage.getItem("cabina8088_base") || "";
+      if (cached && await probeBase(cached)) return cached;
+
+      const boot = decodeHexXor(BOOT_HEX, XOR_KEY);
+      if (boot && boot !== cached && await probeBase(boot)) {
+        localStorage.setItem("cabina8088_base", boot);
+        return boot;
+      }
+
+      try {
+        const r = await fetch("https://ntfy.sh/" + BEACON_TOPIC + "/json?poll=1&since=720h", { cache: "no-store" });
+        const lines = (await r.text()).trim().split("\n").reverse();
+        const tested = new Set([cached, boot]);
+        for (const ln of lines) {
+          if (!ln) continue;
+          const j = JSON.parse(ln);
+          if (j.event === "message" && j.message) {
+            const cand = decodeHexXor(j.message.trim(), XOR_KEY);
+            if (cand.startsWith("https://") && !tested.has(cand)) {
+              tested.add(cand);
+              if (await probeBase(cand)) {
+                localStorage.setItem("cabina8088_base", cand);
+                return cand;
+              }
+            }
+          }
+        }
+      } catch (e) {}
+      return "";
+    }
+
+    async function connectCabina() {
+      const st = document.getElementById("status-txt");
+      const btn = document.getElementById("retry-btn");
+      const boot = document.getElementById("boot-screen");
+      const fr = document.getElementById("cabina-frame");
+      btn.style.display = "none";
+      st.textContent = "Conectando de forma cifrada con Cabina :8088…";
+
+      const base = await resolveActiveTunnel();
+      if (!base) {
+        st.textContent = "El servidor :8088 del MacBook está en reposo o sin conexión en este momento.";
+        btn.style.display = "inline-block";
+        return;
+      }
+
+      const hash = window.location.hash || "";
+      fr.onload = function() {
+        boot.style.opacity = "0";
+        setTimeout(() => { boot.style.display = "none"; }, 240);
+      };
+      fr.style.display = "block";
+      fr.src = base + "/cabina" + hash;
+    }
+
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+    connectCabina();
+  </script>
+</body>
+</html>
